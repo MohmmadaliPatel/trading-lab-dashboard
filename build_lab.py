@@ -85,6 +85,12 @@ def norm(row):
     return t
 
 
+def slim(t):
+    """Drop empty/null fields (and fields the page never shows for skipped signals) to keep lab.json small."""
+    drop = {"date", "exit_time", "kind"} | ({"side", "qty", "stop", "target", "exit", "r", "gross", "costs", "net"} if t.get("kind") == "skipped" else set())
+    return {k: v for k, v in t.items() if k not in drop and v not in (None, "")}
+
+
 def lessons_from(md):
     out, on = [], False
     for line in md.splitlines():
@@ -145,7 +151,7 @@ def build():
             curve.append({"t": t["exit_time"] or t["time"], "cum": round(cum, 2), "symbol": t["symbol"]})
         md = open(mds[d], encoding="utf-8", errors="replace").read() if d in mds else ""
         days.append({
-            "date": d, "trades": [t for t in ts if t["kind"] != "skipped"], "skipped": [t for t in ts if t["kind"] == "skipped"],
+            "date": d, "trades": [slim(t) for t in ts if t["kind"] != "skipped"], "skipped": [slim(t) for t in ts if t["kind"] == "skipped"],
             "open": [t for t in ts if t["kind"] == "open"], "closed": len(closed),
             "wins": sum(1 for t in closed if (t["net"] or 0) > 0), "net": net,
             "gross": round(sum(t["gross"] or 0 for t in closed), 2), "costs": round(sum(t["costs"] or 0 for t in closed), 2),
@@ -174,7 +180,19 @@ def build():
         st.append(s)
     st.sort(key=lambda s: -s["trades"])
     closed_all = [t for t in trades if t["kind"] == "closed"]
+    # Skipped signals are ~95% of lab.json. Store them compactly as [time, symbol, setup, reason_index]
+    # into a shared skip_reasons list; the page expands them again (older object form still works).
+    reasons, ridx = [], {}
+    for day in days:
+        rows = []
+        for t in day["skipped"]:
+            rs = t.get("reason") or t.get("status") or ""
+            if rs not in ridx:
+                ridx[rs] = len(reasons); reasons.append(rs)
+            rows.append([t.get("time", ""), t.get("symbol", ""), t.get("setup", ""), ridx[rs]])
+        day["skipped"] = rows
     return {
+        "skip_reasons": reasons,
         "as_of_ist": NOW.strftime("%d %b %Y, %H:%M IST"), "as_of_iso": NOW.isoformat(),
         "label": "EXPLORATORY, NOT VALIDATION",
         "note": "Paper Desk's exploratory paper lab: unvalidated setups traded on paper to learn. Separate from the official book; results here never count as evidence for the leaderboard.",

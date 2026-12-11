@@ -337,13 +337,19 @@ async function fetchLab() {
     async () => [await (await fetch(`https://raw.githubusercontent.com/${LAB_REPO}/${LAB_BR}/${LAB_PATH}?t=${Date.now()}`)).json(), "live branch (cached copy)"],
     async () => [await (await fetch(`data/lab.json`, { cache: "no-cache" })).json(), "deployed copy"],
   ];
-  for (const t of tries) { try { const [d, src] = await t(); if (d && d.days) { LAB = d; labSrc = src; return true; } } catch (e) {} }
+  for (const t of tries) { try { const [d, src] = await t(); if (d && d.days) { LAB = expandLab(d); labSrc = src; return true; } } catch (e) {} }
   return false;
 }
 async function labInit() {
-  LAB = D.lab || null; labSrc = "deployed copy"; renderLab();
+  LAB = D.lab ? expandLab(D.lab) : null; labSrc = "deployed copy"; renderLab();
   if (await fetchLab()) renderLab();
   if (!labTimer) labTimer = setInterval(async () => { if (marketOpen() && !document.hidden && await fetchLab()) renderLab(); }, 120000);
+}
+// Compact lab format: skipped rows are [time, symbol, setup, index into L.skip_reasons]. Expand to objects.
+function expandLab(L) {
+  const rs = L.skip_reasons || [];
+  for (const d of L.days || []) d.skipped = (d.skipped || []).map(t => Array.isArray(t) ? { time: t[0], symbol: t[1], setup: t[2], reason: rs[t[3]] ?? "", status: "Skipped" } : t);
+  return L;
 }
 function renderLab() {
   const L = LAB, el = $("#lab"); if (!el) return;
